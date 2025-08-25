@@ -1,0 +1,351 @@
+# ============================================================================
+# Prometheus Alert Rules for Multi-Cloud CI/CD Pipeline
+# MTTR Target: < 30 minutes
+# ============================================================================
+
+groups:
+  # ==========================================================================
+  # CRITICAL ALERTS - Immediate Response Required (MTTR < 5 minutes)
+  # ==========================================================================
+  
+  - name: critical-alerts
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: devops
+          category: availability
+        annotations:
+          summary: "Service {{ $labels.instance }} is down"
+          description: "Service {{ $labels.instance }} has been down for more than 1 minute."
+          runbook_url: "https://runbooks.company.com/service-down"
+          dashboard_url: "http://grafana:3000/d/service-overview"
+
+      - alert: HighErrorRate
+        expr: |
+          (
+            rate(http_requests_total{status=~"5.."}[5m]) /
+            rate(http_requests_total[5m])
+          ) * 100 > 5
+        for: 2m
+        labels:
+          severity: critical
+          team: devops
+          category: performance
+        annotations:
+          summary: "High error rate detected on {{ $labels.instance }}"
+          description: "Error rate is {{ $value }}% for service {{ $labels.instance }}"
+          runbook_url: "https://runbooks.company.com/high-error-rate"
+
+      - alert: DatabaseConnectionFailure
+        expr: postgres_up == 0
+        for: 30s
+        labels:
+          severity: critical
+          team: devops
+          category: database
+        annotations:
+          summary: "PostgreSQL database is unreachable"
+          description: "Database connection has been lost for {{ $labels.instance }}"
+          runbook_url: "https://runbooks.company.com/database-down"
+
+      - alert: RedisConnectionFailure
+        expr: redis_up == 0
+        for: 30s
+        labels:
+          severity: critical
+          team: devops
+          category: cache
+        annotations:
+          summary: "Redis cache is unreachable"
+          description: "Redis connection has been lost for {{ $labels.instance }}"
+          runbook_url: "https://runbooks.company.com/redis-down"
+
+  # ==========================================================================
+  # HIGH PRIORITY ALERTS - Response Required (MTTR < 15 minutes)
+  # ==========================================================================
+  
+  - name: high-priority-alerts
+    rules:
+      - alert: HighMemoryUsage
+        expr: |
+          (
+            node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes
+          ) / node_memory_MemTotal_bytes * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          team: devops
+          category: infrastructure
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is {{ $value }}% on {{ $labels.instance }}"
+          runbook_url: "https://runbooks.company.com/high-memory"
+
+      - alert: HighCPUUsage
+        expr: |
+          100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 10m
+        labels:
+          severity: warning
+          team: devops
+          category: infrastructure
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value }}% on {{ $labels.instance }}"
+          runbook_url: "https://runbooks.company.com/high-cpu"
+
+      - alert: HighDiskUsage
+        expr: |
+          (
+            node_filesystem_size_bytes{fstype!="tmpfs"} - node_filesystem_free_bytes{fstype!="tmpfs"}
+          ) / node_filesystem_size_bytes{fstype!="tmpfs"} * 100 > 90
+        for: 5m
+        labels:
+          severity: warning
+          team: devops
+          category: infrastructure
+        annotations:
+          summary: "High disk usage on {{ $labels.instance }}"
+          description: "Disk usage is {{ $value }}% on {{ $labels.instance }} at {{ $labels.mountpoint }}"
+          runbook_url: "https://runbooks.company.com/high-disk"
+
+      - alert: SlowResponseTime
+        expr: |
+          histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+          team: devops
+          category: performance
+        annotations:
+          summary: "Slow response time on {{ $labels.instance }}"
+          description: "95th percentile response time is {{ $value }}s on {{ $labels.instance }}"
+          runbook_url: "https://runbooks.company.com/slow-response"
+
+  # ==========================================================================
+  # DATABASE ALERTS
+  # ==========================================================================
+  
+  - name: database-alerts
+    rules:
+      - alert: PostgreSQLTooManyConnections
+        expr: |
+          sum by (instance) (pg_stat_activity_count) >
+          sum by (instance) (pg_settings_max_connections) * 0.8
+        for: 5m
+        labels:
+          severity: warning
+          team: devops
+          category: database
+        annotations:
+          summary: "PostgreSQL has too many connections"
+          description: "PostgreSQL instance {{ $labels.instance }} has {{ $value }} connections (80% of max)"
+          runbook_url: "https://runbooks.company.com/postgres-connections"
+
+      - alert: PostgreSQLSlowQueries
+        expr: |
+          rate(pg_stat_activity_max_tx_duration{state="active"}[5m]) > 60
+        for: 2m
+        labels:
+          severity: warning
+          team: devops
+          category: database
+        annotations:
+          summary: "PostgreSQL slow queries detected"
+          description: "PostgreSQL instance {{ $labels.instance }} has queries running longer than 60s"
+          runbook_url: "https://runbooks.company.com/postgres-slow-queries"
+
+      - alert: PostgreSQLHighReplicationLag
+        expr: |
+          (pg_stat_replication_pg_current_wal_lsn_bytes - pg_stat_replication_sent_lsn_bytes) > 50000000
+        for: 5m
+        labels:
+          severity: critical
+          team: devops
+          category: database
+        annotations:
+          summary: "PostgreSQL replication lag is high"
+          description: "Replication lag is {{ $value }} bytes on {{ $labels.instance }}"
+          runbook_url: "https://runbooks.company.com/postgres-replication-lag"
+
+  # ==========================================================================
+  # KUBERNETES ALERTS (for production environments)
+  # ==========================================================================
+  
+  - name: kubernetes-alerts
+    rules:
+      - alert: KubernetesPodCrashLooping
+        expr: |
+          rate(kube_pod_container_status_restarts_total[15m]) * 60 * 15 > 0
+        for: 5m
+        labels:
+          severity: warning
+          team: devops
+          category: kubernetes
+        annotations:
+          summary: "Pod {{ $labels.pod }} is crash looping"
+          description: "Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} is restarting frequently"
+          runbook_url: "https://runbooks.company.com/pod-crash-loop"
+
+      - alert: KubernetesNodeNotReady
+        expr: |
+          kube_node_status_condition{condition="Ready",status="true"} == 0
+        for: 5m
+        labels:
+          severity: critical
+          team: devops
+          category: kubernetes
+        annotations:
+          summary: "Kubernetes node {{ $labels.node }} is not ready"
+          description: "Node {{ $labels.node }} has been not ready for more than 5 minutes"
+          runbook_url: "https://runbooks.company.com/node-not-ready"
+
+      - alert: KubernetesPodPending
+        expr: |
+          kube_pod_status_phase{phase="Pending"} == 1
+        for: 10m
+        labels:
+          severity: warning
+          team: devops
+          category: kubernetes
+        annotations:
+          summary: "Pod {{ $labels.pod }} is pending"
+          description: "Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} has been pending for more than 10 minutes"
+          runbook_url: "https://runbooks.company.com/pod-pending"
+
+  # ==========================================================================
+  # APPLICATION BUSINESS METRICS ALERTS
+  # ==========================================================================
+  
+  - name: business-alerts
+    rules:
+      - alert: HighUserRegistrationFailureRate
+        expr: |
+          (
+            rate(user_registrations_total{status="failed"}[5m]) /
+            rate(user_registrations_total[5m])
+          ) * 100 > 10
+        for: 5m
+        labels:
+          severity: warning
+          team: product
+          category: business
+        annotations:
+          summary: "High user registration failure rate"
+          description: "User registration failure rate is {{ $value }}%"
+          runbook_url: "https://runbooks.company.com/registration-failures"
+
+      - alert: LowActiveUserCount
+        expr: |
+          active_users_total < 100
+        for: 15m
+        labels:
+          severity: info
+          team: product
+          category: business
+        annotations:
+          summary: "Low active user count detected"
+          description: "Only {{ $value }} active users in the last 15 minutes"
+          runbook_url: "https://runbooks.company.com/low-active-users"
+
+  # ==========================================================================
+  # DEPLOYMENT AND CI/CD ALERTS
+  # ==========================================================================
+  
+  - name: deployment-alerts
+    rules:
+      - alert: DeploymentFailed
+        expr: |
+          increase(deployment_status_total{status="failed"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          team: devops
+          category: deployment
+        annotations:
+          summary: "Deployment failed for {{ $labels.service }}"
+          description: "A deployment has failed for service {{ $labels.service }}"
+          runbook_url: "https://runbooks.company.com/deployment-failed"
+
+      - alert: LongRunningDeployment
+        expr: |
+          time() - deployment_start_time_seconds > 1800
+        for: 0m
+        labels:
+          severity: warning
+          team: devops
+          category: deployment
+        annotations:
+          summary: "Long running deployment detected"
+          description: "Deployment for {{ $labels.service }} has been running for more than 30 minutes"
+          runbook_url: "https://runbooks.company.com/long-deployment"
+
+  # ==========================================================================
+  # SECURITY ALERTS
+  # ==========================================================================
+  
+  - name: security-alerts
+    rules:
+      - alert: UnauthorizedAPIAccess
+        expr: |
+          increase(http_requests_total{status="401"}[5m]) > 50
+        for: 2m
+        labels:
+          severity: warning
+          team: security
+          category: security
+        annotations:
+          summary: "High number of unauthorized API access attempts"
+          description: "{{ $value }} unauthorized access attempts in the last 5 minutes"
+          runbook_url: "https://runbooks.company.com/unauthorized-access"
+
+      - alert: SuspiciousLoginActivity
+        expr: |
+          increase(user_login_attempts_total{status="failed"}[5m]) > 100
+        for: 2m
+        labels:
+          severity: critical
+          team: security
+          category: security
+        annotations:
+          summary: "Suspicious login activity detected"
+          description: "{{ $value }} failed login attempts in the last 5 minutes"
+          runbook_url: "https://runbooks.company.com/suspicious-login"
+
+  # ==========================================================================
+  # MTTR TRACKING ALERTS
+  # ==========================================================================
+  
+  - name: mttr-alerts
+    rules:
+      - alert: MTTRThresholdExceeded
+        expr: |
+          time() - alert_start_time_seconds > 1800
+        for: 0m
+        labels:
+          severity: critical
+          team: devops
+          category: sla
+        annotations:
+          summary: "MTTR threshold exceeded for {{ $labels.alertname }}"
+          description: "Alert {{ $labels.alertname }} has been active for more than 30 minutes"
+          runbook_url: "https://runbooks.company.com/mttr-exceeded"
+
+      - alert: SLABreach
+        expr: |
+          (
+            rate(http_requests_total{status=~"2.."}[5m]) /
+            rate(http_requests_total[5m])
+          ) * 100 < 99.95
+        for: 10m
+        labels:
+          severity: critical
+          team: devops
+          category: sla
+        annotations:
+          summary: "SLA breach: Availability below 99.95%"
+          description: "Service availability is {{ $value }}% over the last 5 minutes"
+          runbook_url: "https://runbooks.company.com/sla-breach"

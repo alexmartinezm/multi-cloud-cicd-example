@@ -1,0 +1,133 @@
+# Azure-specific values for multicloud-app.
+# This file overrides the default values.yaml for Azure deployments.
+
+# Cloud provider configuration
+cloudProvider:
+  name: azure
+  azure:
+    resourceGroup: "multicloud-cicd-rg"
+    subscriptionId: "your-subscription-id"
+    tenantId: "your-tenant-id"
+
+# Application configuration with Azure optimizations
+app:
+  backend:
+    autoscaling:
+      minReplicas: 2
+      maxReplicas: 15
+    resources:
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+      requests:
+        cpu: 500m
+        memory: 512Mi
+  
+  frontend:
+    autoscaling:
+      minReplicas: 2
+      maxReplicas: 10
+
+# Azure-specific ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    # Azure-specific annotations
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      add_header X-Azure-Environment "true";
+      add_header X-Cloud-Provider "azure";
+  hosts:
+    - host: app.yourdomain.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: frontend
+        - path: /api
+          pathType: Prefix
+          service: backend
+  tls:
+    - secretName: app-tls
+      hosts:
+        - app.yourdomain.com
+
+# Azure Load Balancer configuration
+loadBalancer:
+  azure:
+    enabled: true
+    annotations:
+      service.beta.kubernetes.io/azure-load-balancer-internal: "false"
+      service.beta.kubernetes.io/azure-dns-label-name: "multicloud-app-prod"
+      service.beta.kubernetes.io/azure-load-balancer-health-probe-request-path: "/health"
+
+# Azure storage configuration
+persistence:
+  storageClass: "managed-premium"
+  size: 20Gi
+
+# PostgreSQL with Azure optimizations
+postgresql:
+  enabled: true
+  primary:
+    persistence:
+      storageClass: "managed-premium"
+      size: 50Gi
+    resources:
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+      requests:
+        cpu: 500m
+        memory: 1Gi
+
+# Redis with Azure optimizations
+redis:
+  enabled: true
+  master:
+    persistence:
+      storageClass: "managed-premium"
+      size: 10Gi
+    resources:
+      limits:
+        cpu: 500m
+        memory: 1Gi
+      requests:
+        cpu: 250m
+        memory: 512Mi
+
+# Azure-specific monitoring
+monitoring:
+  enabled: true
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      interval: 30s
+  grafana:
+    enabled: true
+    datasources:
+      azureMonitor:
+        enabled: true
+        subscriptionId: "your-subscription-id"
+        tenantId: "your-tenant-id"
+
+# Security configuration for Azure
+security:
+  rbac:
+    create: true
+  serviceAccount:
+    create: true
+    annotations:
+      azure.workload.identity/client-id: "your-client-id"
+      azure.workload.identity/tenant-id: "your-tenant-id"
+
+# Azure-specific environment variables
+configMaps:
+  AZURE_ENVIRONMENT: "AzurePublicCloud"
+  AZURE_REGION: "East US"
+  TELEMETRY_ENDPOINT: "https://dc.applicationinsights.azure.com/v2/track"

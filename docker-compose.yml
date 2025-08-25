@@ -1,0 +1,189 @@
+services:
+  # ============================================================================
+  # DATABASE SERVICES
+  # ============================================================================
+  
+  postgres:
+    image: postgres:15-alpine
+    container_name: multicloud-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: app_development
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d app_development"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ============================================================================
+  # BACKEND SERVICES
+  # ============================================================================
+  
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+      target: development
+    container_name: multicloud-backend
+    restart: unless-stopped
+    command: ["sh", "-c", "cd /app/src && dotnet watch run --urls http://0.0.0.0:5000"]
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:5000
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=app_development;Username=postgres;Password=postgres123;
+      - JWT__Secret=your-super-secret-jwt-key-for-development-only
+      - JWT__Issuer=multicloud-cicd-dev
+      - JWT__Audience=multicloud-cicd-app
+      - JWT__ExpirationMinutes=60
+      - Logging__LogLevel__Default=Information
+      - Logging__LogLevel__Microsoft.AspNetCore=Warning
+      - CORS__AllowedOrigins=http://localhost:3000,http://frontend:3000
+    ports:
+      - "5001:5000"
+    volumes:
+      - ./src/backend:/app/src
+      - backend_packages:/root/.nuget/packages
+    networks:
+      - app-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ============================================================================
+  # FRONTEND SERVICES
+  # ============================================================================
+  
+  frontend:
+    build:
+      context: ./src/frontend
+      dockerfile: ../../docker/frontend/Dockerfile
+      target: development
+    container_name: multicloud-frontend
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=development
+      - NEXT_PUBLIC_API_URL=http://localhost:5001
+      - NEXT_PUBLIC_APP_NAME=Multi-Cloud CI/CD
+      - NEXT_PUBLIC_APP_VERSION=1.0.0
+      - WATCHPACK_POLLING=true
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./src/frontend:/app
+      - frontend_node_modules:/app/node_modules
+      - frontend_next:/app/.next
+    networks:
+      - app-network
+    depends_on:
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ============================================================================
+  # MONITORING SERVICES
+  # ============================================================================
+  
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: multicloud-prometheus
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+      - '--web.enable-admin-api'
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus-config.yaml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - app-network
+    depends_on:
+      - backend
+      - frontend
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: multicloud-grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    networks:
+      - app-network
+    depends_on:
+      - prometheus
+
+
+
+# ============================================================================
+# NETWORKS
+# ============================================================================
+
+networks:
+  app-network:
+    driver: bridge
+    name: multicloud-network
+
+# ============================================================================
+# VOLUMES
+# ============================================================================
+
+volumes:
+  postgres_data:
+    driver: local
+    name: multicloud-postgres-data
+  
+  backend_packages:
+    driver: local
+    name: multicloud-backend-packages
+  
+  frontend_node_modules:
+    driver: local
+    name: multicloud-frontend-node-modules
+  
+  frontend_next:
+    driver: local
+    name: multicloud-frontend-next
+  
+  prometheus_data:
+    driver: local
+    name: multicloud-prometheus-data
+  
+  grafana_data:
+    driver: local
+    name: multicloud-grafana-data

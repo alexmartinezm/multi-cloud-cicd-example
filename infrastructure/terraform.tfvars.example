@@ -1,0 +1,35 @@
+# Example Terraform variables file
+# Copy this file to terraform.tfvars and customize the values
+
+# Environment configuration
+environment = "staging"
+location    = "East US 2"
+
+# Project configuration
+project_name = "multicloud-cicd"
+
+# AKS configuration
+kubernetes_version = "1.28.3"
+node_count        = 3
+vm_size           = "Standard_D4s_v3"
+
+# Auto-scaling configuration
+enable_auto_scaling = true
+min_count          = 1
+max_count          = 10
+
+# Tags
+tags = {
+  Project     = "multi-cloud-cicd"
+  Environment = "staging"
+  ManagedBy   = "terraform"
+  CostCenter  = "Engineering"
+  Owner       = "DevOps-Team"
+}
+
+# Backend configuration (uncomment and configure for remote state)
+# Configure these values in the terraform block in azure.tf
+# storage_account_name = "tfstatexxxxx"
+# container_name      = "tfstate"
+# key                 = "terraform.tfstate"
+# resource_group_name = "rg-terraform-state"

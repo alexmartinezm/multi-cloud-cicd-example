@@ -1,0 +1,351 @@
+# Default values for multicloud-app.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# Global configuration
+global:
+  imageRegistry: ""
+  imagePullSecrets: []
+  storageClass: ""
+  postgresql:
+    auth:
+      postgresPassword: "postgres123"
+      database: "app_production"
+  redis:
+    auth:
+      password: "redis123"
+
+# Application configuration
+app:
+  name: multicloud-app
+  version: "1.0.0"
+  environment: production
+  
+  # Backend configuration
+  backend:
+    enabled: true
+    replicaCount: 3
+    
+    image:
+      registry: docker.io
+      repository: multicloud/backend
+      tag: "latest"
+      pullPolicy: IfNotPresent
+    
+    service:
+      type: ClusterIP
+      port: 5000
+      targetPort: 5000
+      annotations: {}
+    
+    resources:
+      limits:
+        cpu: 500m
+        memory: 512Mi
+      requests:
+        cpu: 250m
+        memory: 256Mi
+    
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+      targetMemoryUtilizationPercentage: 80
+    
+    livenessProbe:
+      httpGet:
+        path: /health/live
+        port: 5000
+      initialDelaySeconds: 30
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+    
+    readinessProbe:
+      httpGet:
+        path: /health/ready
+        port: 5000
+      initialDelaySeconds: 10
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 3
+    
+    env:
+      ASPNETCORE_ENVIRONMENT: "Production"
+      LOG_LEVEL: "Information"
+    
+    envFrom: []
+    
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    
+    podAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "5000"
+      prometheus.io/path: "/metrics"
+    
+    podSecurityContext:
+      fsGroup: 2000
+    
+    securityContext:
+      capabilities:
+        drop:
+        - ALL
+      readOnlyRootFilesystem: false
+      runAsNonRoot: true
+      runAsUser: 1000
+
+  # Frontend configuration  
+  frontend:
+    enabled: true
+    replicaCount: 2
+    
+    image:
+      registry: docker.io
+      repository: multicloud/frontend
+      tag: "latest"
+      pullPolicy: IfNotPresent
+    
+    service:
+      type: ClusterIP
+      port: 3000
+      targetPort: 3000
+      annotations: {}
+    
+    resources:
+      limits:
+        cpu: 200m
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+    
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+    
+    livenessProbe:
+      httpGet:
+        path: /api/health
+        port: 3000
+      initialDelaySeconds: 30
+      periodSeconds: 10
+    
+    readinessProbe:
+      httpGet:
+        path: /api/health
+        port: 3000
+      initialDelaySeconds: 10
+      periodSeconds: 5
+    
+    env:
+      NODE_ENV: "production"
+    
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+# Database configuration
+postgresql:
+  enabled: true
+  auth:
+    postgresPassword: "postgres123"
+    database: "app_production"
+  primary:
+    persistence:
+      enabled: true
+      size: 20Gi
+      storageClass: ""
+    resources:
+      limits:
+        cpu: 500m
+        memory: 1Gi
+      requests:
+        cpu: 250m
+        memory: 256Mi
+
+# Redis configuration
+redis:
+  enabled: true
+  auth:
+    enabled: true
+    password: "redis123"
+  master:
+    persistence:
+      enabled: true
+      size: 5Gi
+    resources:
+      limits:
+        cpu: 200m
+        memory: 512Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+
+# Blue/Green deployment configuration
+blueGreen:
+  enabled: false
+  strategy: blue-green
+  autoPromote: false
+  scaleDownDelaySeconds: 30
+  
+  # Traffic split configuration
+  trafficSplit:
+    enabled: false
+    canaryWeight: 10
+    stableWeight: 90
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+  hosts:
+    - host: chart-example.local
+      paths:
+        - path: /
+          pathType: Prefix
+          service: frontend
+        - path: /api
+          pathType: Prefix
+          service: backend
+  tls:
+    - secretName: chart-example-tls
+      hosts:
+        - chart-example.local
+
+# Load Balancer configuration (cloud-specific)
+loadBalancer:
+  # Azure-specific configuration
+  azure:
+    enabled: false
+    annotations:
+      service.beta.kubernetes.io/azure-load-balancer-internal: "false"
+      service.beta.kubernetes.io/azure-dns-label-name: "multicloud-app"
+  
+  # AWS-specific configuration
+  aws:
+    enabled: false
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+      service.beta.kubernetes.io/aws-load-balancer-backend-protocol: "http"
+
+# Monitoring configuration
+monitoring:
+  enabled: true
+  
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      additionalLabels: {}
+      interval: 30s
+      scrapeTimeout: 10s
+  
+  grafana:
+    enabled: true
+    adminPassword: "admin123"
+    datasources:
+      prometheus:
+        enabled: true
+        url: "http://prometheus:9090"
+
+# Security configuration
+security:
+  networkPolicies:
+    enabled: true
+  
+  podSecurityPolicy:
+    enabled: false
+  
+  rbac:
+    create: true
+  
+  serviceAccount:
+    create: true
+    annotations: {}
+    name: ""
+
+# Storage configuration
+persistence:
+  enabled: true
+  accessMode: ReadWriteOnce
+  size: 10Gi
+  storageClass: ""
+
+# Cloud provider specific settings
+cloudProvider:
+  name: "generic" # Options: azure, aws, gcp, generic
+  
+  azure:
+    resourceGroup: ""
+    subscriptionId: ""
+    tenantId: ""
+    
+  aws:
+    region: "us-west-2"
+    accountId: ""
+    
+# Environment-specific overrides
+environments:
+  development:
+    app:
+      backend:
+        replicaCount: 1
+        resources:
+          limits:
+            cpu: 200m
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+      frontend:
+        replicaCount: 1
+    postgresql:
+      primary:
+        persistence:
+          size: 5Gi
+    redis:
+      master:
+        persistence:
+          size: 1Gi
+  
+  staging:
+    app:
+      backend:
+        replicaCount: 2
+      frontend:
+        replicaCount: 2
+    postgresql:
+      primary:
+        persistence:
+          size: 10Gi
+    redis:
+      master:
+        persistence:
+          size: 2Gi
+  
+  production:
+    app:
+      backend:
+        replicaCount: 3
+        autoscaling:
+          minReplicas: 3
+          maxReplicas: 20
+      frontend:
+        replicaCount: 3
+        autoscaling:
+          minReplicas: 3
+          maxReplicas: 15
+
+# Additional configurations
+configMaps: {}
+secrets: {}
+extraObjects: []

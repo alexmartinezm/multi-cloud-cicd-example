@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: ${ENVIRONMENT}
+  labels:
+    app: multi-cloud-app
+    environment: ${ENVIRONMENT}
+    cloud-provider: azure
+data:
+  # Application Configuration
+  ASPNETCORE_ENVIRONMENT: ${ENVIRONMENT}
+  ENVIRONMENT: ${ENVIRONMENT}
+  LOG_LEVEL: "Information"
+  
+  # Database Configuration
+  DB_HOST: postgres-service
+  DB_PORT: "5432"
+  DB_NAME: app_${ENVIRONMENT}
+  
+  # Redis Configuration
+  REDIS_HOST: redis-service
+  REDIS_PORT: "6379"
+  
+  # JWT Configuration
+  JWT_ISSUER: multicloud-cicd-${ENVIRONMENT}
+  JWT_AUDIENCE: multicloud-cicd-app
+  JWT_EXPIRATION_MINUTES: "60"
+  
+  # CORS Configuration
+  CORS_ALLOWED_ORIGINS: "https://${ENVIRONMENT}.yourdomain.com,https://api.${ENVIRONMENT}.yourdomain.com"
+  
+  # Next.js Configuration
+  NODE_ENV: production
+  NEXT_PUBLIC_APP_NAME: "Multi-Cloud CI/CD"
+  NEXT_PUBLIC_APP_VERSION: "${IMAGE_TAG}"
+  NEXT_PUBLIC_API_URL: "https://api.${ENVIRONMENT}.yourdomain.com"
+  
+  # Monitoring Configuration
+  PROMETHEUS_ENABLED: "true"
+  JAEGER_ENABLED: "true"
+  JAEGER_ENDPOINT: "http://jaeger-collector:14268/api/traces"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-config
+  namespace: ${ENVIRONMENT}
+  labels:
+    app: postgres
+    environment: ${ENVIRONMENT}
+data:
+  POSTGRES_DB: app_${ENVIRONMENT}
+  POSTGRES_USER: postgres
+  PGDATA: /var/lib/postgresql/data/pgdata
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-config
+  namespace: ${ENVIRONMENT}
+  labels:
+    app: redis
+    environment: ${ENVIRONMENT}
+data:
+  redis.conf: |
+    # Redis Configuration for ${ENVIRONMENT}
+    bind 0.0.0.0
+    port 6379
+    
+    # Persistence
+    appendonly yes
+    appendfsync everysec
+    
+    # Memory management
+    maxmemory 512mb
+    maxmemory-policy allkeys-lru
+    
+    # Logging
+    loglevel notice
+    logfile ""
+    
+    # Security
+    requirepass ${REDIS_PASSWORD}
+    
+    # Performance
+    tcp-keepalive 300
+    timeout 0

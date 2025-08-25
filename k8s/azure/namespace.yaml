@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${ENVIRONMENT}
+  labels:
+    name: ${ENVIRONMENT}
+    cloud-provider: azure
+    managed-by: github-actions
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    name: monitoring
+    cloud-provider: azure
+    managed-by: github-actions

@@ -1,0 +1,117 @@
+{{- if .Values.security.rbac.create -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "multicloud-app.serviceAccountName" . }}
+  labels:
+    {{- include "multicloud-app.labels" . | nindent 4 }}
+  annotations:
+    {{- include "multicloud-app.cloudResourceAnnotations" . | nindent 4 }}
+    {{- with .Values.security.serviceAccount.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ include "multicloud-app.fullname" . }}-role
+  labels:
+    {{- include "multicloud-app.labels" . | nindent 4 }}
+rules:
+  # Allow reading secrets and configmaps
+  - apiGroups: [""]
+    resources: ["secrets", "configmaps"]
+    verbs: ["get", "list", "watch"]
+  
+  # Allow reading pods for health checks
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  
+  # Allow reading services for service discovery
+  - apiGroups: [""]
+    resources: ["services", "endpoints"]
+    verbs: ["get", "list", "watch"]
+  
+  # Allow reading persistent volume claims
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
+  
+  # Allow managing own deployments (for blue/green)
+  {{- if .Values.blueGreen.enabled }}
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+    resourceNames: 
+      - "{{ include "multicloud-app.fullname" . }}-backend"
+      - "{{ include "multicloud-app.fullname" . }}-frontend"
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "multicloud-app.fullname" . }}-rolebinding
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "multicloud-app.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "multicloud-app.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: {{ include "multicloud-app.fullname" . }}-role
+  apiGroup: rbac.authorization.k8s.io
+---
+{{- if .Values.monitoring.enabled }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "multicloud-app.fullname" . }}-monitoring-role
+  labels:
+    {{- include "multicloud-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+rules:
+  # Allow reading node information for monitoring
+  - apiGroups: [""]
+    resources: ["nodes", "nodes/metrics"]
+    verbs: ["get", "list", "watch"]
+  
+  # Allow reading namespace information
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch"]
+  
+  # Allow reading cluster-level metrics
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes", "pods"]
+    verbs: ["get", "list"]
+  
+  # Allow reading deployment and pod information
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "multicloud-app.fullname" . }}-monitoring-rolebinding
+  labels:
+    {{- include "multicloud-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "multicloud-app.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: ClusterRole
+  name: {{ include "multicloud-app.fullname" . }}-monitoring-role
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}
+{{- end }}

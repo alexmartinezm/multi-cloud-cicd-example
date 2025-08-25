@@ -1,0 +1,85 @@
+{{- if .Values.app.backend.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "multicloud-app.fullname" . }}-backend
+  labels:
+    {{- include "multicloud-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+  {{- with .Values.app.backend.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.app.backend.service.type }}
+  ports:
+    - port: {{ .Values.app.backend.service.port }}
+      targetPort: {{ .Values.app.backend.service.targetPort }}
+      protocol: TCP
+      name: http
+    - port: 5001
+      targetPort: 5001
+      protocol: TCP
+      name: metrics
+  selector:
+    {{- include "multicloud-app.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+---
+{{- end }}
+{{- if .Values.app.frontend.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "multicloud-app.fullname" . }}-frontend
+  labels:
+    {{- include "multicloud-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+  {{- with .Values.app.frontend.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.app.frontend.service.type }}
+  ports:
+    - port: {{ .Values.app.frontend.service.port }}
+      targetPort: {{ .Values.app.frontend.service.targetPort }}
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "multicloud-app.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+---
+{{- end }}
+{{- if or .Values.loadBalancer.azure.enabled .Values.loadBalancer.aws.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "multicloud-app.fullname" . }}-loadbalancer
+  labels:
+    {{- include "multicloud-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: loadbalancer
+  annotations:
+    {{- if .Values.loadBalancer.azure.enabled }}
+    {{- with .Values.loadBalancer.azure.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- end }}
+    {{- if .Values.loadBalancer.aws.enabled }}
+    {{- with .Values.loadBalancer.aws.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- end }}
+spec:
+  type: LoadBalancer
+  ports:
+    - port: 80
+      targetPort: {{ .Values.app.backend.service.targetPort }}
+      protocol: TCP
+      name: backend
+    - port: 3000
+      targetPort: {{ .Values.app.frontend.service.targetPort }}
+      protocol: TCP
+      name: frontend
+  selector:
+    {{- include "multicloud-app.selectorLabels" . | nindent 4 }}
+{{- end }}

@@ -1,0 +1,134 @@
+# AWS-specific values for multicloud-app.
+# This file overrides the default values.yaml for AWS deployments.
+
+# Cloud provider configuration
+cloudProvider:
+  name: aws
+  aws:
+    region: "us-west-2"
+    accountId: "your-account-id"
+
+# Application configuration with AWS optimizations
+app:
+  backend:
+    autoscaling:
+      minReplicas: 3
+      maxReplicas: 20
+    resources:
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+      requests:
+        cpu: 500m
+        memory: 512Mi
+  
+  frontend:
+    autoscaling:
+      minReplicas: 3
+      maxReplicas: 15
+
+# AWS-specific ingress configuration
+ingress:
+  enabled: true
+  className: "alb"
+  annotations:
+    kubernetes.io/ingress.class: "alb"
+    alb.ingress.kubernetes.io/scheme: "internet-facing"
+    alb.ingress.kubernetes.io/target-type: "ip"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    # AWS-specific annotations
+    alb.ingress.kubernetes.io/load-balancer-attributes: |
+      idle_timeout.timeout_seconds=60,
+      access_logs.s3.enabled=true,
+      access_logs.s3.bucket=your-alb-logs-bucket
+    alb.ingress.kubernetes.io/healthcheck-path: "/health"
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "30"
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-west-2:account:certificate/your-cert-id"
+  hosts:
+    - host: app.yourdomain.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: frontend
+        - path: /api
+          pathType: Prefix
+          service: backend
+
+# AWS Load Balancer configuration
+loadBalancer:
+  aws:
+    enabled: true
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+      service.beta.kubernetes.io/aws-load-balancer-backend-protocol: "http"
+      service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+      service.beta.kubernetes.io/aws-load-balancer-healthcheck-path: "/health"
+
+# AWS storage configuration
+persistence:
+  storageClass: "gp3"
+  size: 20Gi
+
+# PostgreSQL with AWS optimizations
+postgresql:
+  enabled: true
+  primary:
+    persistence:
+      storageClass: "gp3"
+      size: 50Gi
+    resources:
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+      requests:
+        cpu: 500m
+        memory: 1Gi
+
+# Redis with AWS optimizations
+redis:
+  enabled: true
+  master:
+    persistence:
+      storageClass: "gp3"
+      size: 10Gi
+    resources:
+      limits:
+        cpu: 500m
+        memory: 1Gi
+      requests:
+        cpu: 250m
+        memory: 512Mi
+
+# AWS-specific monitoring
+monitoring:
+  enabled: true
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      interval: 30s
+  grafana:
+    enabled: true
+    datasources:
+      cloudWatch:
+        enabled: true
+        region: "us-west-2"
+        defaultRegion: "us-west-2"
+
+# Security configuration for AWS
+security:
+  rbac:
+    create: true
+  serviceAccount:
+    create: true
+    annotations:
+      eks.amazonaws.com/role-arn: "arn:aws:iam::your-account-id:role/multicloud-app-role"
+      eks.amazonaws.com/sts-regional-endpoints: "true"
+
+# AWS-specific environment variables
+configMaps:
+  AWS_REGION: "us-west-2"
+  AWS_DEFAULT_REGION: "us-west-2"
+  XRAY_ENABLED: "true"
+  CLOUDWATCH_ENABLED: "true"
+  LAMBDA_RUNTIME: "provided.al2"

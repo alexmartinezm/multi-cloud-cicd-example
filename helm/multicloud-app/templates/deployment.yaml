@@ -1,0 +1,174 @@
+{{- if .Values.app.backend.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "multicloud-app.fullname" . }}-backend
+  labels:
+    {{- include "multicloud-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  {{- if not .Values.app.backend.autoscaling.enabled }}
+  replicas: {{ .Values.app.backend.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "multicloud-app.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.app.backend.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "multicloud-app.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: backend
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "multicloud-app.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.app.backend.podSecurityContext | nindent 8 }}
+      containers:
+        - name: backend
+          securityContext:
+            {{- toYaml .Values.app.backend.securityContext | nindent 12 }}
+          image: "{{ .Values.app.backend.image.registry }}/{{ .Values.app.backend.image.repository }}:{{ .Values.app.backend.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.app.backend.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.app.backend.service.targetPort }}
+              protocol: TCP
+            - name: metrics
+              containerPort: 5001
+              protocol: TCP
+          env:
+            {{- range $key, $value := .Values.app.backend.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "multicloud-app.fullname" . }}-secrets
+                  key: database-url
+            - name: REDIS_CONNECTION_STRING
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "multicloud-app.fullname" . }}-secrets
+                  key: redis-connection
+          {{- with .Values.app.backend.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          livenessProbe:
+            {{- toYaml .Values.app.backend.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.app.backend.readinessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.app.backend.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+              readOnly: true
+            {{- if .Values.persistence.enabled }}
+            - name: data
+              mountPath: /app/data
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "multicloud-app.fullname" . }}-config
+        {{- if .Values.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "multicloud-app.fullname" . }}-data
+        {{- end }}
+      {{- with .Values.app.backend.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.app.backend.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.app.backend.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+{{- end }}
+{{- if .Values.app.frontend.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "multicloud-app.fullname" . }}-frontend
+  labels:
+    {{- include "multicloud-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  {{- if not .Values.app.frontend.autoscaling.enabled }}
+  replicas: {{ .Values.app.frontend.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "multicloud-app.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: frontend
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+      labels:
+        {{- include "multicloud-app.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: frontend
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "multicloud-app.serviceAccountName" . }}
+      containers:
+        - name: frontend
+          image: "{{ .Values.app.frontend.image.registry }}/{{ .Values.app.frontend.image.repository }}:{{ .Values.app.frontend.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.app.frontend.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.app.frontend.service.targetPort }}
+              protocol: TCP
+          env:
+            {{- range $key, $value := .Values.app.frontend.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            - name: NEXT_PUBLIC_API_URL
+              value: "http://{{ include "multicloud-app.fullname" . }}-backend:{{ .Values.app.backend.service.port }}"
+          livenessProbe:
+            {{- toYaml .Values.app.frontend.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.app.frontend.readinessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.app.frontend.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "multicloud-app.fullname" . }}-config
+      {{- with .Values.app.frontend.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.app.frontend.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.app.frontend.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
